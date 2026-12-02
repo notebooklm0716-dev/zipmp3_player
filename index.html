@@ -474,6 +474,9 @@
         finishIndex(list);
     }
 
+    // 選んだフォルダーの直下にあるファイルだけを集める
+    // （サブフォルダーの中身は再生順に入れない。聴きたいときは
+    //   そのサブフォルダー自体を選ぶ）
     async function collectFiles(handle, prefix, flat, seq) {
         const entries = [];
         try {
@@ -485,11 +488,8 @@
         entries.sort((a, b) => naturalCmp(a.name, b.name));
         for (const entry of entries) {
             if (seq !== loadSeq) return;
-            const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-            if (entry.kind === 'directory') {
-                await collectFiles(entry, rel, flat, seq);
-            } else if (entry.kind === 'file') {
-                flat.push({ entry, rel, dirHandle: handle });
+            if (entry.kind === 'file') {
+                flat.push({ entry, rel: entry.name, dirHandle: handle });
             }
         }
     }
@@ -528,15 +528,21 @@
         folderField.textContent = folderId;
         playSource = { type: 'files', items: files };
         const sorted = files.slice().sort((a, b) => naturalCmp(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name));
-        const flat = sorted.map(file => {
-            const parts = (file.webkitRelativePath || file.name).split('/');
-            return {
-                file,
-                rel: parts.slice(1).join('/') || file.name,
-                dirHandle: null,
-                parentName: parts.length >= 2 ? parts[parts.length - 2] : ''
-            };
-        });
+        const flat = sorted
+            // サブフォルダーの中身は再生順に入れない（直下のファイルだけ）
+            .filter(file => {
+                const p = (file.webkitRelativePath || '').split('/').filter(Boolean);
+                return p.length <= 2;
+            })
+            .map(file => {
+                const parts = (file.webkitRelativePath || file.name).split('/');
+                return {
+                    file,
+                    rel: parts.slice(1).join('/') || file.name,
+                    dirHandle: null,
+                    parentName: parts.length >= 2 ? parts[parts.length - 2] : ''
+                };
+            });
         const list = await indexAll(flat, seq);
         if (seq !== loadSeq) return;
         finishIndex(list);

@@ -1,6 +1,6 @@
 {
   "id": "./zipmp3-player",
-  "name": "zipmpeプレーヤー",
+  "name": "zipmp3プレーヤー",
   "short_name": "zmp",
   "description": ".zip.mp3無圧縮ファイル\n専用プレーヤー",
   "lang": "ja",
