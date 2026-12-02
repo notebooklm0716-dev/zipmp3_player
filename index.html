@@ -6,6 +6,10 @@
     <title>MP3 Player</title>
     <style>
         * { box-sizing: border-box; }
+        html, body {
+            /* 縦フリックで再読み込み（プルトゥリフレッシュ）させない */
+            overscroll-behavior: none;
+        }
         body {
             background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
             min-height: 100vh;
@@ -14,6 +18,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
+            touch-action: manipulation;
             color: white;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
@@ -167,7 +172,7 @@
             border-top: 1px solid rgba(255, 255, 255, 0.1);
             padding-top: 1rem;
         }
-        #playlist { max-height: 12rem; overflow-y: auto; padding-right: 0.5rem; }
+        #playlist { max-height: 12rem; overflow-y: auto; padding-right: 0.5rem; overscroll-behavior: contain; }
         .playlist-item {
             display: flex;
             align-items: center;
@@ -982,7 +987,7 @@
         const barWidth = (canvas.width / bufferLength) * 2.5;
         let x = 0;
         for (let i = 0; i < bufferLength; i++) {
-            const barHeight = (dataArray[i] / 2) * 0.8;
+            const barHeight = (dataArray[i] / 2) * 0.6;
             const light = 30 + Math.min(35, barHeight * 0.35);
             ctx.fillStyle = `hsl(135, 70%, ${light}%)`;
             ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
