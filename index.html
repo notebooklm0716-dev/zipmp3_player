@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MP3 Player</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .panel {
+            max-width: 28rem;
+            width: 100%;
+            margin: 1rem;
+            padding: 1.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 1.5rem;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+        .topbar {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+        .icon-btn {
+            background: none;
+            border: none;
+            color: #93c5fd;
+            cursor: pointer;
+            padding: 0.5rem;
+            border-radius: 9999px;
+            line-height: 0;
+        }
+        .icon-btn:hover { background: rgba(255, 255, 255, 0.1); }
+        .folder-bar {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 0.5rem;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        .folder-bar.hidden { display: none; }
+        .folder-field {
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 0.5rem;
+            padding: 0.9rem 0.75rem;
+            min-height: 3.4rem;
+            font-size: 0.9rem;
+            color: #e5e7eb;
+            word-break: break-all;
+            cursor: pointer;
+        }
+        .folder-bar-actions { display: flex; justify-content: flex-end; }
+        .set-btn {
+            flex: none;
+            padding: 0.35rem 0.9rem;
+            background: rgba(30, 58, 138, 0.3);
+            color: #60a5fa;
+            border: 1px solid rgba(96, 165, 250, 0.3);
+            border-radius: 0.5rem;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+        .set-btn:hover { background: rgba(30, 58, 138, 0.5); }
+        #visualizer {
+            width: 100%;
+            height: 100px;
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.3);
+            margin-bottom: 1rem;
+            display: block;
+        }
+        .track-name {
+            text-align: center;
+            font-size: 1.05rem;
+            font-weight: 600;
+            min-height: 1.6em;
+            padding: 0 1rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 1rem;
+        }
+        .controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 2rem;
+            margin-bottom: 1.5rem;
+        }
+        .nav-btn {
+            background: none;
+            border: none;
+            color: white;
+            cursor: pointer;
+            padding: 0.75rem;
+            border-radius: 9999px;
+            line-height: 0;
+        }
+        .nav-btn:hover { background: rgba(255, 255, 255, 0.1); }
+        .play-btn {
+            background: #2563eb;
+            border: none;
+            color: white;
+            cursor: pointer;
+            padding: 1.25rem;
+            border-radius: 9999px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.4);
+            line-height: 0;
+            transition: transform 0.1s, background 0.15s;
+        }
+        .play-btn:hover { background: #3b82f6; }
+        .play-btn:active { transform: scale(0.9); }
+        .hidden-svg { display: none; }
+        .progress-wrap { padding: 0 0.5rem; margin-bottom: 1.5rem; }
+        input[type="range"] {
+            width: 100%;
+            height: 4px;
+            background: #4b5563;
+            border-radius: 0.5rem;
+            appearance: none;
+            -webkit-appearance: none;
+            accent-color: #3b82f6;
+            cursor: pointer;
+            margin: 0;
+        }
+        .times {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10px;
+            color: #9ca3af;
+            margin-top: 0.5rem;
+        }
+        .playlist-wrap {
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 1rem;
+        }
+        #playlist { max-height: 12rem; overflow-y: auto; padding-right: 0.5rem; }
+        .playlist-item {
+            display: flex;
+            align-items: center;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            border-left: 4px solid transparent;
+        }
+        .playlist-item:hover { background: rgba(255, 255, 255, 0.05); }
+        .playlist-item.active {
+            background: rgba(59, 130, 246, 0.5);
+            border-left: 4px solid #3b82f6;
+        }
+        .playlist-item .num { font-size: 0.75rem; color: #6b7280; width: 1.5rem; flex: none; }
+        .playlist-item .name { font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .empty-note { font-size: 0.75rem; color: #6b7280; text-align: center; padding: 1rem 0; margin: 0; }
+    </style>
+
+    <!-- PWA設定 -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="./icon.svg">
+    <link rel="icon" href="./favicon.ico" sizes="any">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="ZMP">
+</head>
+<body>
+
+<div class="panel">
+    <!-- Top bar: folder icon at top-right -->
+    <div class="topbar">
+        <button id="folder-btn" class="icon-btn" title="フォルダー指定">
+            <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" fill="currentColor" viewBox="0 0 16 16">
+                <path d="M8 4.754a3.246 3.246 0 1 0 0 6.492 3.246 3.246 0 0 0 0-6.492zM5.754 8a2.246 2.246 0 1 1 4.492 0 2.246 2.246 0 0 1-4.492 0z"/>
+                <path d="M9.796 1.343c-.527-1.79-3.065-1.79-3.592 0l-.094.319a.873.873 0 0 1-1.255.52l-.292-.16c-1.64-.892-3.433.902-2.54 2.541l.159.292a.873.873 0 0 1-.52 1.255l-.319.094c-1.79.527-1.79 3.065 0 3.592l.319.094a.873.873 0 0 1 .52 1.255l-.16.292c-.892 1.64.901 3.434 2.541 2.54l.292-.159a.873.873 0 0 1 1.255.52l.094.319c.527 1.79 3.065 1.79 3.592 0l.094-.319a.873.873 0 0 1 1.255-.52l.292.16c1.64.893 3.434-.902 2.54-2.541l-.159-.292a.873.873 0 0 1 .52-1.255l.319-.094c1.79-.527 1.79-3.065 0-3.592l-.319-.094a.873.873 0 0 1-.52-1.255l.16-.292c.893-1.64-.902-3.433-2.541-2.54l-.292.159a.873.873 0 0 1-1.255-.52l-.094-.319zm-2.633.283c.246-.835 1.428-.835 1.674 0l.094.319a1.873 1.873 0 0 0 2.693 1.115l.291-.16c.764-.415 1.6.42 1.184 1.185l-.159.292a1.873 1.873 0 0 0 1.116 2.692l.318.094c.835.246.835 1.428 0 1.674l-.319.094a1.873 1.873 0 0 0-1.115 2.693l.16.291c.415.764-.42 1.6-1.185 1.184l-.291-.159a1.873 1.873 0 0 0-2.693 1.116l-.094.318c-.246.835-1.428.835-1.674 0l-.094-.319a1.873 1.873 0 0 0-2.692-1.115l-.292.16c-.764.415-1.6-.42-1.184-1.185l.159-.291a1.873 1.873 0 0 0-1.116-2.693l-.318-.094c-.835-.246-.835-1.428 0-1.674l.319-.094a1.873 1.873 0 0 0 1.115-2.692l-.16-.292c-.415-.764.42-1.6 1.185-1.184l.292.159a1.873 1.873 0 0 0 2.692-1.116l.094-.318z"/>
+            </svg>
+        </button>
+    </div>
+
+    <!-- Folder window (opened by the gear icon) -->
+    <div id="folder-bar" class="folder-bar hidden">
+        <div id="folder-field" class="folder-field" title="押すとフォルダー選択が開きます">フォルダーが指定されていません</div>
+        <div class="folder-bar-actions">
+            <button id="folder-set-btn" class="set-btn">設定</button>
+        </div>
+    </div>
+
+    <!-- Visualizer (top) -->
+    <canvas id="visualizer"></canvas>
+
+    <!-- Current file name (for zip contents: the zip file name) -->
+    <div id="track-name" class="track-name"></div>
+
+    <!-- Main Controls -->
+    <div class="controls">
+        <button id="prev-btn" class="nav-btn">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16">
+                <path d="M4 4a.5.5 0 0 1 1 0v3.248l6.267-3.636c.52-.302 1.233.043 1.233.696v7.384c0 .653-.713.998-1.233.696L5 8.752V12a.5.5 0 0 1-1 0V4z"/>
+            </svg>
+        </button>
+
+        <button id="play-btn" class="play-btn">
+            <svg id="play-icon" xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" viewBox="0 0 16 16">
+                <path d="M11.596 8.697l-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z"/>
+            </svg>
+            <svg id="pause-icon" class="hidden-svg" xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" viewBox="0 0 16 16">
+                <path d="M5.5 3.5A1.5 1.5 0 0 1 7 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5zm5 0A1.5 1.5 0 0 1 12 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5z"/>
+            </svg>
+        </button>
+
+        <button id="next-btn" class="nav-btn">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 16 16">
+                <path d="M12.5 4a.5.5 0 0 0-1 0v3.248L5.233 3.612C4.713 3.31 4 3.655 4 4.308v7.384c0 .653.713.998 1.233.696L11.5 8.752V12a.5.5 0 0 0 1 0V4z"/>
+            </svg>
+        </button>
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="progress-wrap">
+        <input type="range" id="progress-bar" value="0" step="0.1">
+        <div class="times">
+            <span id="current-time">00:00</span>
+            <span id="duration">00:00</span>
+        </div>
+    </div>
+
+    <!-- Playlist: only the contents of mp3.zip files -->
+    <div class="playlist-wrap">
+        <div id="playlist"></div>
+    </div>
+
+    <input type="file" id="dir-input" webkitdirectory hidden>
+</div>
+
+<script>
+    // ---------- State ----------
+    let isPlaying = false;
+    let folderId = '';         // 現在のフォルダー名（記憶の照合用）
+    let lastSaveAt = 0;
+
+    let audioContext;
+    let analyzer;
+    let source;
+    let animationId;
+
+    const audio = new Audio();
+    audio.preload = 'auto';
+
+    // ---------- DOM ----------
+    const folderBtn = document.getElementById('folder-btn');
+    const folderBar = document.getElementById('folder-bar');
+    const folderField = document.getElementById('folder-field');
+    const folderSetBtn = document.getElementById('folder-set-btn');
+    const dirInput = document.getElementById('dir-input');
+    const playBtn = document.getElementById('play-btn');
+    const playIcon = document.getElementById('play-icon');
+    const pauseIcon = document.getElementById('pause-icon');
+    const prevBtn = document.getElementById('prev-btn');
+    const nextBtn = document.getElementById('next-btn');
+    const progressBar = document.getElementById('progress-bar');
+    const currentTimeEl = document.getElementById('current-time');
+    const durationEl = document.getElementById('duration');
+    const trackNameEl = document.getElementById('track-name');
+    const playlistEl = document.getElementById('playlist');
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d');
+
+    const AUDIO_EXTS = ['.mp3', '.m4a', '.aac', '.wav', '.ogg', '.oga', '.flac', '.opus'];
+    const MIME_BY_EXT = {
+        '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac',
+        '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg',
+        '.flac': 'audio/flac', '.opus': 'audio/opus'
+    };
+    const LS_FOLDER = 'mp3pz.folderName';
+    const LS_RESUME = 'mp3pz.resume';
+
+    const naturalCmp = (a, b) => a.localeCompare(b, 'ja', { numeric: true });
+    const extOf = name => (name.toLowerCase().match(/\.[^/.]+$/) || [''])[0];
+    const baseName = path => path.split('/').pop();
+
+    // ---------- Folder window ----------
+    // 歯車: ウインドウの開閉（「設定」せずに閉じたら、選択は破棄する）
+    // フォルダー名フィールド: 押すとフォルダー選択ウインドウが開く
+    // 「設定」ボタン: 選んだフォルダーを確定して読み込み、ウインドウを閉じる
+    let pendingHandle = null;
+    let pendingFiles = null;
+    let pendingName = '';
+
+    function clearPending() { pendingHandle = null; pendingFiles = null; pendingName = ''; }
+    function showFieldName() {
+        if (pendingName) { folderField.textContent = pendingName; return; }
+        // 曲が読み込まれていれば、その曲のあるフォルダー名を出す
+        // （ピッカーの開始位置と揃える。読み込まれていなければ選択中のフォルダー名）
+        const c = currentContainer();
+        folderField.textContent = (c && c.dirName) || folderId
+            || localStorage.getItem(LS_FOLDER) || 'フォルダーが指定されていません';
+    }
+
+    folderBtn.addEventListener('click', () => {
+        if (folderBar.classList.contains('hidden')) {
+            showFieldName();
+            folderBar.classList.remove('hidden');
+        } else {
+            clearPending();
+            folderBar.classList.add('hidden');
+        }
+    });
+
+    // フォルダー選択ウインドウを開く。選ばれたら handle、駄目なら null。
+    // 開始位置：聴いているファイルのあるフォルダー →（無ければ）
+    // ミュージック → ダウンロード → ブラウザの既定、の順に試す
+    async function openFolderPicker() {
+        const cur = (typeof currentContainer === 'function') ? currentContainer() : null;
+        const candidates = [];
+        if (cur && cur.dirHandle) candidates.push(cur.dirHandle);
+        else candidates.push('music', 'downloads');
+        candidates.push(null);
+
+        for (const startIn of candidates) {
+            try {
+                return await window.showDirectoryPicker(startIn ? { startIn } : undefined);
+            } catch (e) {
+                if (e && e.name === 'AbortError') return null; // キャンセルされたら開き直さない
+                // この開始位置が使えなければ、次の候補で開き直す
+            }
+        }
+        return null;
+    }
+
+    folderField.addEventListener('click', async () => {
+        if ('showDirectoryPicker' in window) {
+            const handle = await openFolderPicker();
+            if (handle) {
+                pendingHandle = handle;
+                pendingFiles = null;
+                pendingName = handle.name;
+                folderField.textContent = pendingName;
+            }
+        } else {
+            dirInput.click();
+        }
+    });
+
+    dirInput.addEventListener('change', async () => {
+        const files = Array.from(dirInput.files || []);
+        dirInput.value = '';
+        if (!files.length) return;
+        const first = files[0].webkitRelativePath || files[0].name;
+        pendingHandle = null;
+        pendingFiles = files;
+        pendingName = first.split('/')[0] || '選択フォルダー';
+        folderField.textContent = pendingName;
+    });
+
+    folderSetBtn.addEventListener('click', async () => {
+        folderBar.classList.add('hidden');
+        if (pendingHandle) {
+            const handle = pendingHandle;
+            clearPending();
+            await storeHandle(handle);
+            await loadFromDirectoryHandle(handle);
+            return;
+        }
+        if (pendingFiles) {
+            const files = pendingFiles;
+            const name = pendingName;
+            clearPending();
+            await loadFromFileList(files, name);
+            return;
+        }
+        // 新しい選択が無い場合：
+        // 既に読み込み済みなら閉じるだけ。まだ読み込めていない場合は、
+        // 覚えているフォルダーの使用権限をここでちゃんと聞く
+        if (playSource) return;
+        const remembered = await readHandle();
+        if (remembered) {
+            let perm = 'prompt';
+            try { perm = await remembered.queryPermission({ mode: 'read' }); } catch (e) { /* ignore */ }
+            if (perm !== 'granted') {
+                try { perm = await remembered.requestPermission({ mode: 'read' }); } catch (e) { console.warn('permission request failed', e); }
+            }
+            if (perm === 'granted') {
+                await loadFromDirectoryHandle(remembered);
+                return;
+            }
+        }
+        // 覚えているフォルダーが無い／権限がもらえなかったら、選択ウインドウを開く
+        if ('showDirectoryPicker' in window) {
+            const handle = await openFolderPicker();
+            if (handle) {
+                await storeHandle(handle);
+                await loadFromDirectoryHandle(handle);
+            }
+        } else {
+            dirInput.click();
+        }
+    });
+
+    // ---------- Folder loading（軽量インデックス方式） ----------
+    // フォルダーを開いたら、ファイルと zip の目録だけを数えて並びを確定する。
+    // 音の実体は読み込まない（zip の中身も、鳴らすときに1曲だけ取り出す）。
+    // 読み込みの世代番号。途中で別のフォルダーが選ばれたら、
+    // 古い読み込みの結果は捨てる（割り込みで状態が壊れないように）
+    let loadSeq = 0;
+
+    // フォルダーを変えるときは、鳴っている曲を先に止める
+    function beginFolderLoad() {
+        audio.pause();
+        isPlaying = false;
+        playIcon.classList.remove('hidden-svg');
+        pauseIcon.classList.add('hidden-svg');
+        trackNameEl.textContent = '読み込み中…';
+    }
+
+    let playSource = null;   // {type:'dir', handle} | {type:'files', items}
+    let containers = [];     // ファイル（入れ物）の並び。中身は目録だけ
+    let cIndex = -1;         // 現在の入れ物の位置
+    let tIndex = -1;         // 入れ物の中の曲の位置
+
+    async function loadFromDirectoryHandle(handle) {
+        const seq = ++loadSeq;
+        beginFolderLoad();
+        folderId = handle.name;
+        localStorage.setItem(LS_FOLDER, folderId);
+        folderField.textContent = folderId;
+        playSource = { type: 'dir', handle };
+        const list = [];
+        await walkDir(handle, '', list, seq);
+        if (seq !== loadSeq) return;
+        finishIndex(list);
+    }
+
+    async function walkDir(handle, prefix, list, seq) {
+        const entries = [];
+        try {
+            for await (const e of handle.values()) entries.push(e);
+        } catch (e) {
+            console.warn('folder read failed', prefix, e);
+            return;
+        }
+        entries.sort((a, b) => naturalCmp(a.name, b.name));
+        for (const entry of entries) {
+            if (seq !== loadSeq) return;
+            const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+            try {
+                if (entry.kind === 'directory') {
+                    await walkDir(entry, rel, list, seq);
+                } else if (entry.kind === 'file') {
+                    const file = await entry.getFile();
+                    const c = await containerIndex(file, rel, handle);
+                    if (c) list.push(c);
+                }
+            } catch (e) {
+                // 読めないファイル・フォルダーがあっても全体は止めない
+                console.warn('skip entry', rel, e);
+            }
+        }
+    }
+
+    async function loadFromFileList(files, name) {
+        const seq = ++loadSeq;
+        beginFolderLoad();
+        folderId = name;
+        localStorage.setItem(LS_FOLDER, folderId);
+        folderField.textContent = folderId;
+        playSource = { type: 'files', items: files };
+        const sorted = files.slice().sort((a, b) => naturalCmp(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name));
+        const list = [];
+        for (const file of sorted) {
+            if (seq !== loadSeq) return;
+            const parts = (file.webkitRelativePath || file.name).split('/');
+            const rel = parts.slice(1).join('/') || file.name;
+            const parentName = parts.length >= 2 ? parts[parts.length - 2] : '';
+            const c = await containerIndex(file, rel, null, parentName);
+            if (c) list.push(c);
+        }
+        if (seq !== loadSeq) return;
+        finishIndex(list);
+    }
+
+    // ファイル1つの目録を作る（音の実体は読まない）
+    async function containerIndex(file, rel, dirHandle, parentName) {
+        const dirName = dirHandle ? dirHandle.name : (parentName || '');
+        const ext = extOf(rel);
+        try {
+            if (ext === '.zip' || await isZipMagic(file)) {
+                const idx = await zipIndex(file);
+                if (!idx.length) return null;
+                return {
+                    fileKey: rel,
+                    dirHandle: dirHandle || null,
+                    dirName,
+                    zipName: baseName(rel),
+                    file,
+                    tracks: idx.map(en => ({
+                        key: `${rel}::${en.entryName}`,
+                        name: baseName(en.entryName),
+                        source: 'zip',
+                        zipName: baseName(rel),
+                        method: en.method,
+                        compSize: en.compSize,
+                        dataStart: en.dataStart,
+                        blob: null,
+                        url: null
+                    }))
+                };
+            }
+            if (AUDIO_EXTS.includes(ext)) {
+                return {
+                    fileKey: rel,
+                    dirHandle: dirHandle || null,
+                    dirName,
+                    zipName: '',
+                    file,
+                    tracks: [{ key: rel, name: baseName(rel), source: 'file', zipName: '', blob: file, url: null }]
+                };
+            }
+        } catch (e) {
+            console.warn('skip container', rel, e);
+        }
+        return null;
+    }
+
+    async function finishIndex(list) {
+        // 前のフォルダーのオブジェクトURLを解放
+        containers.forEach(c => c.tracks.forEach(t => { if (t.url) URL.revokeObjectURL(t.url); }));
+        containers = list;
+        cIndex = -1;
+        tIndex = -1;
+
+        // 続きがあればその曲を用意し、無ければ先頭の曲を用意する（再生はしない）
+        let resume = null;
+        try { resume = JSON.parse(localStorage.getItem(LS_RESUME) || 'null'); } catch (e) { /* ignore */ }
+        if (resume && resume.folder === folderId && resume.key) {
+            for (let ci = 0; ci < containers.length; ci++) {
+                const ti = containers[ci].tracks.findIndex(t => t.key === resume.key);
+                if (ti >= 0) {
+                    const ok = await loadContainerTrack(ci, ti, { autoplay: false, seek: resume.pos || 0 });
+                    if (ok) return;
+                    break; // その曲が壊れていたら先頭の曲を用意する
+                }
+            }
+        }
+        if (containers.length) loadContainerTrack(0, 0, { autoplay: false });
+        else { renderPlaylist(); updateTrackName(); }
+    }
+
+    function currentContainer() { return containers[cIndex] || null; }
+    function currentTrack() {
+        const c = currentContainer();
+        return c ? (c.tracks[tIndex] || null) : null;
+    }
+
+    // 曲の実体を用意する（zip の中身は、鳴らすときに1曲だけ取り出す）
+    async function materializeTrack(c, t) {
+        if (t.blob) return t.blob;
+        t.blob = await materializeZipEntry(c.file, t);
+        return t.blob;
+    }
+
+    // ---------- ZIP parsing（中央ディレクトリ方式） ----------
+    async function isZipMagic(file) {
+        const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+        return head[0] === 0x50 && head[1] === 0x4B && (head[2] === 0x03 || head[2] === 0x05);
+    }
+
+    async function zipIndex(file) {
+        // 大きな zip でも丸ごと読み込まない。
+        // 末尾（目録の在りか）→ 中央目録 → 各曲の先頭、の順に部分読みして、
+        // 目録（曲名・位置・大きさ）だけを返す。音の実体はここでは作らない
+        const total = file.size;
+        const tailLen = Math.min(total, 22 + 65536);
+        const tailStart = total - tailLen;
+        const tail = new DataView(await file.slice(tailStart, total).arrayBuffer());
+
+        let eocdPos = -1;
+        for (let p = tail.byteLength - 22; p >= 0; p--) {
+            if (tail.getUint32(p, true) === 0x06054b50) { eocdPos = p; break; }
+        }
+        if (eocdPos < 0) throw new Error('zip の目録が見つかりません');
+
+        let entryCount = tail.getUint16(eocdPos + 10, true);
+        let cdSize = tail.getUint32(eocdPos + 12, true);
+        let cdOffset = tail.getUint32(eocdPos + 16, true);
+
+        if (entryCount === 0xFFFF || cdOffset === 0xFFFFFFFF) {
+            // ZIP64: EOCD の直前のロケーターが指す先に実レコードがある
+            const locPos = eocdPos - 20;
+            if (locPos >= 0 && tail.getUint32(locPos, true) === 0x07064b50) {
+                const recPos = Number(tail.getBigUint64(locPos + 8, true));
+                const rec = new DataView(await file.slice(recPos, recPos + 56).arrayBuffer());
+                if (rec.byteLength >= 56 && rec.getUint32(0, true) === 0x06064b50) {
+                    entryCount = Number(rec.getBigUint64(32, true));
+                    cdSize = Number(rec.getBigUint64(40, true));
+                    cdOffset = Number(rec.getBigUint64(48, true));
+                }
+            }
+        }
+
+        const cdBuf = await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer();
+        const dv = new DataView(cdBuf);
+        const u8 = new Uint8Array(cdBuf);
+        const cdTotal = cdBuf.byteLength;
+
+        const entries = [];
+        let pos = 0;
+        for (let i = 0; i < entryCount; i++) {
+            if (pos + 46 > cdTotal || dv.getUint32(pos, true) !== 0x02014b50) break;
+            const flags = dv.getUint16(pos + 8, true);
+            const method = dv.getUint16(pos + 10, true);
+            let compSize = dv.getUint32(pos + 20, true);
+            let origSize = dv.getUint32(pos + 24, true);
+            const nameLen = dv.getUint16(pos + 28, true);
+            const extraLen = dv.getUint16(pos + 30, true);
+            const commentLen = dv.getUint16(pos + 32, true);
+            let localOffset = dv.getUint32(pos + 42, true);
+
+            const nameBytes = u8.subarray(pos + 46, pos + 46 + nameLen);
+            const name = decodeZipName(nameBytes, flags);
+
+            const extra = u8.subarray(pos + 46 + nameLen, pos + 46 + nameLen + extraLen);
+            if (origSize === 0xFFFFFFFF || compSize === 0xFFFFFFFF || localOffset === 0xFFFFFFFF) {
+                const edv = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
+                let ep = 0;
+                while (ep + 4 <= extra.byteLength) {
+                    const id = edv.getUint16(ep, true);
+                    const size = edv.getUint16(ep + 2, true);
+                    if (id === 0x0001) {
+                        let p = ep + 4;
+                        if (origSize === 0xFFFFFFFF) { origSize = Number(edv.getBigUint64(p, true)); p += 8; }
+                        if (compSize === 0xFFFFFFFF) { compSize = Number(edv.getBigUint64(p, true)); p += 8; }
+                        if (localOffset === 0xFFFFFFFF) { localOffset = Number(edv.getBigUint64(p, true)); p += 8; }
+                    }
+                    ep += 4 + size;
+                }
+            }
+
+            entries.push({ name, flags, method, compSize, origSize, localOffset });
+            pos += 46 + nameLen + extraLen + commentLen;
+        }
+
+        const audioEntries = entries
+            .filter(en => !en.name.endsWith('/'))
+            .filter(en => AUDIO_EXTS.includes(extOf(en.name)))
+            .sort((a, b) => naturalCmp(a.name, b.name));
+
+        const tracks = [];
+        for (const en of audioEntries) {
+            if (en.flags & 0x01) continue; // パスワード付きは対象外
+            const lh = new DataView(await file.slice(en.localOffset, en.localOffset + 30).arrayBuffer());
+            if (lh.byteLength < 30 || lh.getUint32(0, true) !== 0x04034b50) continue;
+            const lNameLen = lh.getUint16(26, true);
+            const lExtraLen = lh.getUint16(28, true);
+            const dataStart = en.localOffset + 30 + lNameLen + lExtraLen;
+            if (en.method !== 0 && en.method !== 8) continue;
+            if (en.method === 8 && !('DecompressionStream' in window)) continue;
+            tracks.push({ entryName: en.name, method: en.method, compSize: en.compSize, dataStart });
+        }
+        return tracks;
+    }
+
+    // zip の1曲分だけを実体化する（鳴らすときにだけ呼ぶ）
+    async function materializeZipEntry(file, en) {
+        const mime = MIME_BY_EXT[extOf(en.entryName || en.name)] || 'audio/mpeg';
+        if (en.method === 0) {
+            return file.slice(en.dataStart, en.dataStart + en.compSize, mime);
+        }
+        const raw = file.slice(en.dataStart, en.dataStart + en.compSize);
+        const stream = raw.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return new Blob([await new Response(stream).arrayBuffer()], { type: mime });
+    }
+
+    // テスト・診断用（全曲を実体化する従来方式）
+    async function tracksFromZip(file) {
+        const idx = await zipIndex(file);
+        const tracks = [];
+        for (const en of idx) {
+            tracks.push({ entryName: en.entryName, blob: await materializeZipEntry(file, en) });
+        }
+        return tracks;
+    }
+
+    function decodeZipName(bytes, flags) {
+        try {
+            if (flags & 0x0800) return new TextDecoder('utf-8').decode(bytes);
+            return new TextDecoder('shift_jis').decode(bytes);
+        } catch (_) {
+            return new TextDecoder('utf-8').decode(bytes);
+        }
+    }
+
+    // ---------- Playlist（再生中の mp3.zip の中身だけ表示） ----------
+    // 現在の入れ物が zip のときだけ、その中身を出す。
+    // 単独 mp3 のとき・未再生のときは空白。
+    function renderPlaylist() {
+        playlistEl.innerHTML = '';
+        const c = currentContainer();
+        if (!c || !c.zipName) return;
+        c.tracks.forEach((t, i) => {
+            const div = document.createElement('div');
+            div.className = 'playlist-item' + (i === tIndex ? ' active' : '');
+            const n = document.createElement('span');
+            n.className = 'num';
+            n.textContent = i + 1;
+            const nm = document.createElement('span');
+            nm.className = 'name';
+            nm.textContent = t.name;
+            div.appendChild(n);
+            div.appendChild(nm);
+            div.onclick = async () => {
+                skipDir = 1;
+                const myCi = cIndex;
+                const ok = await loadContainerTrack(myCi, i, { autoplay: true });
+                if (!ok) advanceFrom(myCi, i, 1);
+            };
+            playlistEl.appendChild(div);
+        });
+    }
+
+    // ---------- Playback ----------
+    let trackSeq = 0;  // 曲の読み込みの世代番号（素早い切替で古い結果を捨てる）
+    let playIntent = false; // 直近の読み込みが「鳴らすつもり」だったか
+    let skipDir = 1;        // 鳴らせない曲を飛ばすときの進行方向
+    let skipBusy = false;   // 飛ばし処理の二重発火を防ぐ
+
+    // 読み込み成功で true、実体化できなければ false（その曲は broken と記録）
+    async function loadContainerTrack(ci, ti, opts = {}) {
+        const c = containers[ci];
+        if (!c || ti < 0 || ti >= c.tracks.length) return false;
+        const { autoplay = true, seek = 0 } = opts;
+        const seq = ++trackSeq;
+        const t = c.tracks[ti];
+        let blob;
+        try {
+            blob = await materializeTrack(c, t);
+        } catch (e) {
+            console.warn('track load failed', t.key, e);
+            t.broken = true;
+            return false;
+        }
+        if (seq !== trackSeq) return true; // 途中で別の曲が選ばれた（この曲自体は問題なし）
+        cIndex = ci;
+        tIndex = ti;
+        playIntent = autoplay;
+        if (!t.url) t.url = URL.createObjectURL(blob);
+        audio.src = t.url;
+
+        if (seek > 0) {
+            const onMeta = () => {
+                try { audio.currentTime = seek; } catch (_) { /* ignore */ }
+                audio.removeEventListener('loadedmetadata', onMeta);
+            };
+            audio.addEventListener('loadedmetadata', onMeta);
+        }
+
+        renderPlaylist();
+        updateTrackName();
+        showFieldName();
+        if (autoplay) {
+            playTrack();
+            setupVisualizer();
+        }
+        return true;
+    }
+
+    function totalTrackCount() {
+        return containers.reduce((n, c) => n + c.tracks.length, 0);
+    }
+
+    // 並びの中での「次の位置／前の位置」（入れ物をまたいで数える）
+    function stepPos(ci, ti, dir) {
+        if (dir > 0) {
+            if (ti + 1 < containers[ci].tracks.length) return { ci, ti: ti + 1 };
+            return { ci: (ci + 1) % containers.length, ti: 0 };
+        }
+        if (ti - 1 >= 0) return { ci, ti: ti - 1 };
+        const prev = (ci - 1 + containers.length) % containers.length;
+        return { ci: prev, ti: containers[prev].tracks.length - 1 };
+    }
+
+    // (ci, ti) の次の位置から、鳴らせる曲が見つかるまで dir 方向へ進む。
+    // 全部駄目なら止める
+    async function advanceFrom(ci, ti, dir) {
+        const total = totalTrackCount();
+        if (!total) return false;
+        let pos = stepPos(ci, ti, dir);
+        for (let n = 0; n < total; n++) {
+            const t = containers[pos.ci].tracks[pos.ti];
+            if (!t.broken) {
+                const ok = await loadContainerTrack(pos.ci, pos.ti, { autoplay: true });
+                if (ok) return true;
+            }
+            pos = stepPos(pos.ci, pos.ti, dir);
+        }
+        audio.pause();
+        isPlaying = false;
+        playIcon.classList.remove('hidden-svg');
+        pauseIcon.classList.add('hidden-svg');
+        return false;
+    }
+
+    // 再生に失敗した曲を broken と記録し、同じ方向へ飛ばし続ける
+    async function handleBrokenCurrent() {
+        const t = currentTrack();
+        if (!t || t.broken || skipBusy || !playIntent) return;
+        skipBusy = true;
+        t.broken = true;
+        console.warn('skip broken track', t.key);
+        await advanceFrom(cIndex, tIndex, skipDir);
+        setTimeout(() => { skipBusy = false; }, 300);
+    }
+
+    function updateTrackName() {
+        // 現在のファイル名を表示する位置。
+        // 単独 mp3 はそのファイル名、zip の中身は zip ファイル名（入れ物）を出す。
+        // （zip の中の曲名はプレイリスト側で分かる）
+        const c = currentContainer();
+        if (c && tIndex >= 0) {
+            trackNameEl.textContent = c.zipName || c.tracks[tIndex].name;
+        } else {
+            trackNameEl.textContent = '';
+        }
+    }
+
+    function playTrack() {
+        if (cIndex < 0) {
+            if (containers.length) loadContainerTrack(0, 0, { autoplay: true });
+            return;
+        }
+        audio.play().catch(e => {
+            console.error('Playback failed:', e);
+            if (e && e.name === 'NotSupportedError') handleBrokenCurrent();
+        });
+        isPlaying = true;
+        playIcon.classList.add('hidden-svg');
+        pauseIcon.classList.remove('hidden-svg');
+        updateTrackName();
+        setupVisualizer();
+    }
+
+    function pauseTrack() {
+        audio.pause();
+        isPlaying = false;
+        playIcon.classList.remove('hidden-svg');
+        pauseIcon.classList.add('hidden-svg');
+        saveResume();
+    }
+
+    playBtn.addEventListener('click', () => {
+        if (!playSource) return;
+        if (isPlaying) pauseTrack();
+        else playTrack();
+    });
+
+    // 前／次ボタンは「ファイル単位」の移動だけを行う。
+    // 並びは数え上げ済みなので、先頭⇔最後も即座に移れる。
+    // プレイリスト内（zip の中身）の移動は、リストのクリックで行う。
+    // 移った先のファイルが曲として鳴らせない場合は、同じ方向へ
+    // もう1個進む（鳴らせるファイルが見つかるまで繰り返す）
+    async function stepFile(dir) {
+        if (!containers.length) return;
+        skipDir = dir;
+        if (cIndex < 0) { loadContainerTrack(0, 0, { autoplay: true }); return; }
+        let target = cIndex;
+        for (let tries = 0; tries < containers.length; tries++) {
+            target = (target + dir + containers.length) % containers.length;
+            const c = containers[target];
+            let landed = false;
+            for (let ti = 0; ti < c.tracks.length; ti++) {
+                if (c.tracks[ti].broken) continue;
+                const ok = await loadContainerTrack(target, ti, { autoplay: true });
+                if (ok) { landed = true; break; }
+            }
+            if (landed) return;
+        }
+    }
+
+    nextBtn.addEventListener('click', () => stepFile(1));
+    prevBtn.addEventListener('click', () => stepFile(-1));
+
+    audio.addEventListener('timeupdate', () => {
+        const current = audio.currentTime;
+        const duration = audio.duration;
+        if (duration) {
+            progressBar.value = (current / duration) * 100;
+            currentTimeEl.textContent = formatTime(current);
+            durationEl.textContent = formatTime(duration);
+        }
+        const now = Date.now();
+        if (now - lastSaveAt > 2000) {
+            lastSaveAt = now;
+            saveResume();
+        }
+    });
+
+    progressBar.addEventListener('input', (e) => {
+        if (!audio.duration) return;
+        audio.currentTime = (e.target.value / 100) * audio.duration;
+    });
+
+    // 曲が終わったら「次の曲」へ。入れ物の最後なら次のファイルへ、
+    // フォルダーの最後なら先頭に戻って流し続ける。
+    // 鳴らせない曲があれば、見つかるまで先へ飛ばす
+    audio.addEventListener('ended', () => {
+        if (!currentContainer()) return;
+        skipDir = 1;
+        advanceFrom(cIndex, tIndex, 1);
+    });
+
+    // 読み込めても再生できない曲（壊れたファイル等）は、飛ばして次へ
+    audio.addEventListener('error', () => {
+        if (audio.src) handleBrokenCurrent();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') saveResume();
+    });
+
+    function saveResume() {
+        const t = currentTrack();
+        if (!folderId || !t) return;
+        try {
+            localStorage.setItem(LS_RESUME, JSON.stringify({
+                folder: folderId,
+                key: t.key,
+                pos: audio.currentTime || 0
+            }));
+        } catch (_) { /* storage unavailable */ }
+    }
+
+    function formatTime(seconds) {
+        const min = Math.floor(seconds / 60);
+        const sec = Math.floor(seconds % 60);
+        return `${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
+    }
+    // ---------- Visualizer（緑の棒グラフ） ----------
+    function setupVisualizer() {
+        if (!audioContext) {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            analyzer = audioContext.createAnalyser();
+            source = audioContext.createMediaElementSource(audio);
+            source.connect(analyzer);
+            analyzer.connect(audioContext.destination);
+            analyzer.fftSize = 256;
+            draw();
+        }
+        if (audioContext.state === 'suspended') {
+            audioContext.resume();
+        }
+    }
+
+    function draw() {
+        animationId = requestAnimationFrame(draw);
+        const bufferLength = analyzer.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        analyzer.getByteFrequencyData(dataArray);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const barWidth = (canvas.width / bufferLength) * 2.5;
+        let x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+            const barHeight = dataArray[i] / 2;
+            const light = 30 + Math.min(35, barHeight * 0.35);
+            ctx.fillStyle = `hsl(135, 70%, ${light}%)`;
+            ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+            x += barWidth + 1;
+        }
+    }
+
+    function resizeCanvas() {
+        canvas.width = canvas.offsetWidth;
+        canvas.height = canvas.offsetHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // ---------- Remembered folder (handle in IndexedDB) ----------
+    function idbOpen() {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open('mp3player-folder', 1);
+            req.onupgradeneeded = () => req.result.createObjectStore('kv');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+    }
+    async function storeHandle(handle) {
+        try {
+            const db = await idbOpen();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction('kv', 'readwrite');
+                tx.objectStore('kv').put(handle, 'folderHandle');
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (e) { console.warn('handle store failed', e); }
+    }
+    async function readHandle() {
+        try {
+            const db = await idbOpen();
+            return await new Promise((resolve, reject) => {
+                const req = db.transaction('kv', 'readonly').objectStore('kv').get('folderHandle');
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => reject(req.error);
+            });
+        } catch (e) { return null; }
+    }
+
+    // ---------- Startup: show remembered folder, auto-load if permission remains ----------
+    (async () => {
+        const remembered = localStorage.getItem(LS_FOLDER);
+        if (remembered) folderField.textContent = remembered;
+        const handle = await readHandle();
+        if (handle) {
+            try {
+                const perm = await handle.queryPermission({ mode: 'read' });
+                if (perm === 'granted') {
+                    await loadFromDirectoryHandle(handle);
+                }
+            } catch (e) { console.warn('auto load failed', e); }
+        }
+    })();
+
+    // テスト・診断用
+    window.__mp3pz = {
+        tracksFromZip,
+        zipIndex,
+        loadFromDirectoryHandle,
+        loadFromFileList,
+        getState: () => ({
+            folderId,
+            isPlaying,
+            cIndex,
+            tIndex,
+            totalTracks: containers.reduce((n, c) => n + c.tracks.length, 0),
+            containers: containers.map(c => ({
+                fileKey: c.fileKey,
+                dirName: c.dirName || null,
+                zipName: c.zipName,
+                tracks: c.tracks.map(t => ({ key: t.key, name: t.name, source: t.source, zipName: t.zipName, broken: !!t.broken }))
+            })),
+            current: (() => {
+                const t = currentTrack();
+                return t ? { key: t.key, name: t.name, source: t.source, zipName: t.zipName } : null;
+            })()
+        })
+    };
+</script>
+
+
+<!-- PWA_GENERATOR_SW_REGISTRATION -->
+<script>
+(function () {
+    function registerPwaServiceWorker() {
+        if (!("serviceWorker" in navigator)) return;
+        navigator.serviceWorker.register("./sw.js")
+            .then(function (registration) {
+                console.log("Service Worker registered successfully:", registration.scope);
+            })
+            .catch(function (error) {
+                console.error("Service Worker registration failed:", error);
+            });
+    }
+    // window.onload を上書きせず、既存アプリの初期化処理と共存させる
+    window.addEventListener("load", registerPwaServiceWorker);
+})();
+</script>
+</body>
+</html>
