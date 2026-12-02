@@ -190,6 +190,17 @@
         .playlist-item .name { font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .empty-note { font-size: 0.75rem; color: #6b7280; text-align: center; padding: 1rem 0; margin: 0; }
     </style>
+
+    <!-- PWA設定 -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="./icon.svg">
+    <link rel="icon" href="./favicon.ico" sizes="any">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="zmp">
 </head>
 <body>
 
@@ -439,6 +450,9 @@
         trackNameEl.textContent = '読み込み中…';
     }
 
+    // 音楽でも zip でもないと分かる拡張子（中身を読まずに飛ばす）
+    const NON_AUDIO_EXTS = ['.txt', '.md', '.json', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.pdf', '.lrc', '.cue', '.nfo', '.m3u', '.m3u8', '.htm', '.html'];
+
     let playSource = null;   // {type:'dir', handle} | {type:'files', items}
     let containers = [];     // ファイル（入れ物）の並び。中身は目録だけ
     let cIndex = -1;         // 現在の入れ物の位置
@@ -451,13 +465,16 @@
         localStorage.setItem(LS_FOLDER, folderId);
         folderField.textContent = folderId;
         playSource = { type: 'dir', handle };
-        const list = [];
-        await walkDir(handle, '', list, seq);
+        // まずファイルの一覧だけを集め、目録作りは後で並行して行う
+        const flat = [];
+        await collectFiles(handle, '', flat, seq);
+        if (seq !== loadSeq) return;
+        const list = await indexAll(flat, seq);
         if (seq !== loadSeq) return;
         finishIndex(list);
     }
 
-    async function walkDir(handle, prefix, list, seq) {
+    async function collectFiles(handle, prefix, flat, seq) {
         const entries = [];
         try {
             for await (const e of handle.values()) entries.push(e);
@@ -469,19 +486,38 @@
         for (const entry of entries) {
             if (seq !== loadSeq) return;
             const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-            try {
-                if (entry.kind === 'directory') {
-                    await walkDir(entry, rel, list, seq);
-                } else if (entry.kind === 'file') {
-                    const file = await entry.getFile();
-                    const c = await containerIndex(file, rel, handle);
-                    if (c) list.push(c);
-                }
-            } catch (e) {
-                // 読めないファイル・フォルダーがあっても全体は止めない
-                console.warn('skip entry', rel, e);
+            if (entry.kind === 'directory') {
+                await collectFiles(entry, rel, flat, seq);
+            } else if (entry.kind === 'file') {
+                flat.push({ entry, rel, dirHandle: handle });
             }
         }
+    }
+
+    // 目録作りを3件ずつ並行して行う（順番は元の並びのまま保つ）。
+    // 1件ずつ順番に読むと、遅い媒体（USB等）では待ち時間が積み重なるため
+    async function indexAll(flat, seq) {
+        const results = new Array(flat.length).fill(null);
+        let next = 0;
+        async function worker() {
+            while (next < flat.length) {
+                if (seq !== loadSeq) return;
+                const i = next++;
+                const item = flat[i];
+                // 音楽でも zip でもない名前のものは、実体を取りに行かない
+                if (NON_AUDIO_EXTS.includes(extOf(item.rel))) continue;
+                try {
+                    const file = item.file || await item.entry.getFile();
+                    results[i] = await containerIndex(file, item.rel, item.dirHandle, item.parentName);
+                } catch (e) {
+                    // 読めないファイルがあっても全体は止めない
+                    console.warn('skip entry', item.rel, e);
+                }
+            }
+        }
+        const n = Math.min(3, flat.length);
+        await Promise.all(Array.from({ length: n }, () => worker()));
+        return results.filter(Boolean);
     }
 
     async function loadFromFileList(files, name) {
@@ -492,15 +528,16 @@
         folderField.textContent = folderId;
         playSource = { type: 'files', items: files };
         const sorted = files.slice().sort((a, b) => naturalCmp(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name));
-        const list = [];
-        for (const file of sorted) {
-            if (seq !== loadSeq) return;
+        const flat = sorted.map(file => {
             const parts = (file.webkitRelativePath || file.name).split('/');
-            const rel = parts.slice(1).join('/') || file.name;
-            const parentName = parts.length >= 2 ? parts[parts.length - 2] : '';
-            const c = await containerIndex(file, rel, null, parentName);
-            if (c) list.push(c);
-        }
+            return {
+                file,
+                rel: parts.slice(1).join('/') || file.name,
+                dirHandle: null,
+                parentName: parts.length >= 2 ? parts[parts.length - 2] : ''
+            };
+        });
+        const list = await indexAll(flat, seq);
         if (seq !== loadSeq) return;
         finishIndex(list);
     }
@@ -509,6 +546,7 @@
     async function containerIndex(file, rel, dirHandle, parentName) {
         const dirName = dirHandle ? dirHandle.name : (parentName || '');
         const ext = extOf(rel);
+        if (NON_AUDIO_EXTS.includes(ext)) return null;
         try {
             if (ext === '.zip' || await isZipMagic(file)) {
                 const idx = await zipIndex(file);
@@ -671,10 +709,31 @@
             .filter(en => AUDIO_EXTS.includes(extOf(en.name)))
             .sort((a, b) => naturalCmp(a.name, b.name));
 
+        // 各曲のローカルヘッダは、並びの範囲をまとめて1回で読む
+        // （1曲ずつ読むと、遅い媒体では読み込み回数ぶん待たされる）
+        let headerBuf = null;
+        let headerBase = 0;
+        if (audioEntries.length) {
+            const sorted = audioEntries.slice().sort((a, b) => a.localOffset - b.localOffset);
+            const first = sorted[0].localOffset;
+            const lastEnd = sorted[sorted.length - 1].localOffset + 30;
+            if (lastEnd - first <= 16 * 1024 * 1024) {
+                try {
+                    headerBuf = await file.slice(first, lastEnd).arrayBuffer();
+                    headerBase = first;
+                } catch (_) { headerBuf = null; }
+            }
+        }
+
         const tracks = [];
         for (const en of audioEntries) {
             if (en.flags & 0x01) continue; // パスワード付きは対象外
-            const lh = new DataView(await file.slice(en.localOffset, en.localOffset + 30).arrayBuffer());
+            let lh;
+            if (headerBuf && en.localOffset - headerBase + 30 <= headerBuf.byteLength) {
+                lh = new DataView(headerBuf, en.localOffset - headerBase, 30);
+            } else {
+                lh = new DataView(await file.slice(en.localOffset, en.localOffset + 30).arrayBuffer());
+            }
             if (lh.byteLength < 30 || lh.getUint32(0, true) !== 0x04034b50) continue;
             const lNameLen = lh.getUint16(26, true);
             const lExtraLen = lh.getUint16(28, true);
@@ -1074,5 +1133,23 @@
     };
 </script>
 
+
+<!-- PWA_GENERATOR_SW_REGISTRATION -->
+<script>
+(function () {
+    function registerPwaServiceWorker() {
+        if (!("serviceWorker" in navigator)) return;
+        navigator.serviceWorker.register("./sw.js")
+            .then(function (registration) {
+                console.log("Service Worker registered successfully:", registration.scope);
+            })
+            .catch(function (error) {
+                console.error("Service Worker registration failed:", error);
+            });
+    }
+    // window.onload を上書きせず、既存アプリの初期化処理と共存させる
+    window.addEventListener("load", registerPwaServiceWorker);
+})();
+</script>
 </body>
 </html>
