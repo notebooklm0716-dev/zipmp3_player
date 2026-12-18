@@ -200,7 +200,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="apple-mobile-web-app-title" content="zmp">
+    <meta name="apple-mobile-web-app-title" content="zm3p">
 </head>
 <body>
 
@@ -453,6 +453,14 @@
     // 音楽でも zip でもないと分かる拡張子（中身を読まずに飛ばす）
     const NON_AUDIO_EXTS = ['.txt', '.md', '.json', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.pdf', '.lrc', '.cue', '.nfo', '.m3u', '.m3u8', '.htm', '.html'];
 
+    // 隠しファイルは再生順に入れない。
+    // Android でゴミ箱に入れたファイルは、同じフォルダーの中で
+    // 「.trashed-数字-元の名前」という隠しファイルに改名されて残るため
+    function isHiddenName(rel) {
+        const base = rel.split('/').pop() || '';
+        return base.startsWith('.');
+    }
+
     let playSource = null;   // {type:'dir', handle} | {type:'files', items}
     let containers = [];     // ファイル（入れ物）の並び。中身は目録だけ
     let cIndex = -1;         // 現在の入れ物の位置
@@ -471,7 +479,7 @@
         if (seq !== loadSeq) return;
         const list = await indexAll(flat, seq);
         if (seq !== loadSeq) return;
-        finishIndex(list);
+        await finishIndex(list);
     }
 
     // 選んだフォルダーの直下にあるファイルだけを集める
@@ -505,7 +513,7 @@
                 const i = next++;
                 const item = flat[i];
                 // 音楽でも zip でもない名前のものは、実体を取りに行かない
-                if (NON_AUDIO_EXTS.includes(extOf(item.rel))) continue;
+                if (NON_AUDIO_EXTS.includes(extOf(item.rel)) || isHiddenName(item.rel)) continue;
                 try {
                     const file = item.file || await item.entry.getFile();
                     results[i] = await containerIndex(file, item.rel, item.dirHandle, item.parentName);
@@ -545,14 +553,14 @@
             });
         const list = await indexAll(flat, seq);
         if (seq !== loadSeq) return;
-        finishIndex(list);
+        await finishIndex(list);
     }
 
     // ファイル1つの目録を作る（音の実体は読まない）
     async function containerIndex(file, rel, dirHandle, parentName) {
         const dirName = dirHandle ? dirHandle.name : (parentName || '');
         const ext = extOf(rel);
-        if (NON_AUDIO_EXTS.includes(ext)) return null;
+        if (NON_AUDIO_EXTS.includes(ext) || isHiddenName(rel)) return null;
         try {
             if (ext === '.zip' || await isZipMagic(file)) {
                 const idx = await zipIndex(file);
@@ -712,6 +720,9 @@
 
         const audioEntries = entries
             .filter(en => !en.name.endsWith('/'))
+            // zip の中でも隠しファイルは曲に入れない
+            // （.trashed-… や Mac の __MACOSX/._… が混ざった zip 対策）
+            .filter(en => !isHiddenName(en.name))
             .filter(en => AUDIO_EXTS.includes(extOf(en.name)))
             .sort((a, b) => naturalCmp(a.name, b.name));
 
@@ -1112,6 +1123,16 @@
             } catch (e) { console.warn('auto load failed', e); }
         }
     })();
+
+    // PWA の「プログラムから開く」で渡されたファイル（.mp3 / .zip.mp3）を
+    // そのまま読み込んで再生する。manifest の file_handlers と対で使う。
+    // ジェネレーターが入れる launchQueue の受け取り側が、
+    // この関数があれば最優先で呼んでくれる
+    window.onPwaFileOpen = async (file) => {
+        if (!file) return;
+        await loadFromFileList([file], file.name);
+        if (containers.length) playTrack();
+    };
 
     // テスト・診断用
     window.__mp3pz = {
