@@ -1134,6 +1134,17 @@
         if (containers.length) playTrack();
     };
 
+    // ファイルから開かれたときの受け取り登録は、アプリ自体でも行う。
+    // ジェネレーターが同じ受け取りを入れた場合は後から登録された方が
+    // 使われるが、どちらも onPwaFileOpen を呼ぶので結果は同じ
+    if ('launchQueue' in window) {
+        window.launchQueue.setConsumer(async (launchParams) => {
+            if (!launchParams.files || !launchParams.files.length) return;
+            const file = await launchParams.files[0].getFile();
+            window.onPwaFileOpen(file);
+        });
+    }
+
     // テスト・診断用
     window.__mp3pz = {
         tracksFromZip,
