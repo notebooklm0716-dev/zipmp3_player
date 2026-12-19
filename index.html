@@ -83,11 +83,12 @@
             cursor: pointer;
         }
         .set-btn:hover { background: rgba(30, 58, 138, 0.5); }
-        #visualizer {
+        #led-canvas {
             width: 100%;
-            height: clamp(72px, 20vw, 100px);
+            height: auto;
+            aspect-ratio: 80 / 24;
             border-radius: 0.5rem;
-            background: rgba(0, 0, 0, 0.3);
+            background: #050709;
             margin-bottom: 1rem;
             display: block;
         }
@@ -118,7 +119,6 @@
         /* タブレット以上：少し広く使う */
         @media (min-width: 768px) {
             .panel { max-width: 34rem; }
-            #visualizer { height: 120px; }
         }
         /* タッチ操作：押す場所を少し大きく */
         @media (pointer: coarse) {
@@ -223,8 +223,8 @@
         </div>
     </div>
 
-    <!-- Visualizer (top) -->
-    <canvas id="visualizer"></canvas>
+    <!-- LED電光掲示板（演奏中のファイル名＋ID3タグをループ表示） -->
+    <canvas id="led-canvas" width="960" height="288"></canvas>
 
     <!-- Current file name (for zip contents: the zip file name) -->
     <div id="track-name" class="track-name"></div>
@@ -276,10 +276,6 @@
     let folderId = '';         // 現在のフォルダー名（記憶の照合用）
     let lastSaveAt = 0;
 
-    let audioContext;
-    let analyzer;
-    let source;
-    let animationId;
 
     const audio = new Audio();
     audio.preload = 'auto';
@@ -300,8 +296,6 @@
     const durationEl = document.getElementById('duration');
     const trackNameEl = document.getElementById('track-name');
     const playlistEl = document.getElementById('playlist');
-    const canvas = document.getElementById('visualizer');
-    const ctx = canvas.getContext('2d');
 
     const AUDIO_EXTS = ['.mp3', '.m4a', '.aac', '.wav', '.ogg', '.oga', '.flac', '.opus'];
     const MIME_BY_EXT = {
@@ -861,7 +855,6 @@
         showFieldName();
         if (autoplay) {
             playTrack();
-            setupVisualizer();
         }
         return true;
     }
@@ -923,6 +916,7 @@
         } else {
             trackNameEl.textContent = '';
         }
+        updateLedText();
     }
 
     function playTrack() {
@@ -938,7 +932,6 @@
         playIcon.classList.add('hidden-svg');
         pauseIcon.classList.remove('hidden-svg');
         updateTrackName();
-        setupVisualizer();
     }
 
     function pauseTrack() {
@@ -1036,47 +1029,238 @@
         const sec = Math.floor(seconds % 60);
         return `${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
     }
-    // ---------- Visualizer（緑の棒グラフ） ----------
-    function setupVisualizer() {
-        if (!audioContext) {
-            audioContext = new (window.AudioContext || window.webkitAudioContext)();
-            analyzer = audioContext.createAnalyser();
-            source = audioContext.createMediaElementSource(audio);
-            source.connect(analyzer);
-            analyzer.connect(audioContext.destination);
-            analyzer.fftSize = 256;
-            draw();
-        }
-        if (audioContext.state === 'suspended') {
-            audioContext.resume();
+    // ---------- LED電光掲示板（ファイル名＋ID3タグのループ表示） ----------
+    // LEDスパイクアプリ（24行版）から移植。設定は固定:
+    // スクロール速度 34 cells/s、輝度 115%、色は緑、残像・グローなし
+    const LED_ROWS = 24;
+    const LED_COLS = 80;
+    const LED_CELL = 12;
+    const LED_DOT_R = 4.3;
+    const LED_GAP_COLS = 14;
+    const LED_SPEED = 34;
+    const LED_BRIGHTNESS = 1.15;
+    const LED_RGB = { r: 0x19, g: 0xff, b: 0x7a }; // グリーン（緑）: ファイル名＋ID3
+    const LED_RGB_INITIAL = { r: 0xff, g: 0x2e, b: 0x4c }; // レッド（赤）: 初期テキストのみ
+
+    const ledCanvas = document.getElementById('led-canvas');
+    const ledCtx = ledCanvas.getContext('2d');
+    ledCanvas.width = LED_COLS * LED_CELL;
+    ledCanvas.height = LED_ROWS * LED_CELL;
+
+    const ledTextCanvas = document.createElement('canvas');
+    ledTextCanvas.height = LED_ROWS;
+    const ledTextCtx = ledTextCanvas.getContext('2d', { willReadFrequently: true });
+
+    const LED_INITIAL_TEXT = '右上の歯車アイコンよりフォルダーを選択します。';
+    let ledText = LED_INITIAL_TEXT;
+    let ledIsInitial = true;
+    let ledTextCols = LED_COLS;
+    let ledTextPixels = new Float32Array(LED_ROWS * ledTextCols);
+    let ledScrollCol = 0;
+
+    function rebuildLedBuffer() {
+        const raw = (ledText || ' ').replace(/\s+/g, ' ').trim() || ' ';
+        const fontSpec = `700 ${Math.floor(LED_ROWS * 0.86)}px "Noto Sans JP", "Hiragino Kaku Gothic ProN", monospace`;
+        ledTextCtx.font = fontSpec;
+        const measured = Math.ceil(ledTextCtx.measureText(raw).width);
+        ledTextCols = Math.max(LED_COLS, measured + 4);
+        ledTextPixels = new Float32Array(LED_ROWS * ledTextCols);
+
+        // Canvasの横幅には上限があり、極端に長いテキストを1枚に描くと
+        // 全体が空白になる。そのため一定幅ごとに分けて描画・サンプリングする
+        const SEGMENT_COLS = 8192;
+        for (let start = 0; start < ledTextCols; start += SEGMENT_COLS) {
+            const width = Math.min(SEGMENT_COLS, ledTextCols - start);
+            ledTextCanvas.width = width;
+            ledTextCtx.clearRect(0, 0, width, LED_ROWS);
+            ledTextCtx.fillStyle = '#ffffff';
+            ledTextCtx.textBaseline = 'middle';
+            ledTextCtx.font = fontSpec;
+            ledTextCtx.fillText(raw, 2 - start, LED_ROWS * 0.54);
+            const img = ledTextCtx.getImageData(0, 0, width, LED_ROWS).data;
+            for (let r = 0; r < LED_ROWS; r++) {
+                for (let c = 0; c < width; c++) {
+                    const alpha = img[(r * width + c) * 4 + 3] / 255;
+                    ledTextPixels[r * ledTextCols + start + c] = Math.pow(alpha, 0.82);
+                }
+            }
         }
     }
 
-    function draw() {
-        animationId = requestAnimationFrame(draw);
-        const bufferLength = analyzer.frequencyBinCount;
-        const dataArray = new Uint8Array(bufferLength);
-        analyzer.getByteFrequencyData(dataArray);
+    function setLedText(text, isInitial = false) {
+        if (text === ledText && isInitial === ledIsInitial) return; // 同じ表示ならスクロール位置を保つ
+        ledText = text;
+        ledIsInitial = isInitial;
+        ledScrollCol = 0;
+        rebuildLedBuffer();
+    }
 
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    function sampleLed(r, loopCol) {
+        const period = ledTextCols + LED_GAP_COLS;
+        const m = ((loopCol % period) + period) % period;
+        if (m >= ledTextCols) return 0;
+        const c = Math.floor(m);
+        const frac = m - c;
+        const cNext = (c + 1) % ledTextCols;
+        const a = ledTextPixels[r * ledTextCols + c];
+        const b = ledTextPixels[r * ledTextCols + cNext];
+        return a + (b - a) * frac;
+    }
 
-        const barWidth = (canvas.width / bufferLength) * 2.5;
-        let x = 0;
-        for (let i = 0; i < bufferLength; i++) {
-            const barHeight = (dataArray[i] / 2) * 0.6;
-            const light = 30 + Math.min(35, barHeight * 0.35);
-            ctx.fillStyle = `hsl(135, 70%, ${light}%)`;
-            ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
-            x += barWidth + 1;
+    let ledLastTime = performance.now();
+    function ledFrame(now) {
+        const dt = Math.min(0.05, (now - ledLastTime) / 1000);
+        ledLastTime = now;
+        if (ledText) ledScrollCol += LED_SPEED * dt;
+
+        const rgb = ledIsInitial ? LED_RGB_INITIAL : LED_RGB;
+        const brightness = LED_BRIGHTNESS;
+        ledCtx.fillStyle = '#050709';
+        ledCtx.fillRect(0, 0, ledCanvas.width, ledCanvas.height);
+
+        const baseR = Math.min(255, Math.round(rgb.r * 0.10 * brightness));
+        const baseG = Math.min(255, Math.round(rgb.g * 0.10 * brightness));
+        const baseB = Math.min(255, Math.round(rgb.b * 0.10 * brightness));
+
+        for (let r = 0; r < LED_ROWS; r++) {
+            const cy = (r + 0.5) * LED_CELL;
+            for (let c = 0; c < LED_COLS; c++) {
+                const cx = (c + 0.5) * LED_CELL;
+                const v = ledText ? sampleLed(r, ledScrollCol + c) : 0;
+
+                // 消灯セルのベース
+                ledCtx.beginPath();
+                ledCtx.arc(cx, cy, LED_DOT_R, 0, Math.PI * 2);
+                ledCtx.fillStyle = `rgba(${baseR}, ${baseG}, ${baseB}, 0.55)`;
+                ledCtx.fill();
+
+                if (v > 0.01) {
+                    // 高輝度部をわずかに白へ寄せて発光コアを表現
+                    const coreMix = Math.pow(Math.max(0, v - 0.65) / 0.35, 1.5) * 0.45;
+                    const cr = Math.min(255, Math.round((rgb.r + (255 - rgb.r) * coreMix) * brightness));
+                    const cg = Math.min(255, Math.round((rgb.g + (255 - rgb.g) * coreMix) * brightness));
+                    const cb = Math.min(255, Math.round((rgb.b + (255 - rgb.b) * coreMix) * brightness));
+                    ledCtx.beginPath();
+                    ledCtx.arc(cx, cy, LED_DOT_R * (0.65 + 0.35 * v), 0, Math.PI * 2);
+                    ledCtx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, v)})`;
+                    ledCtx.fill();
+                }
+            }
+        }
+        requestAnimationFrame(ledFrame);
+    }
+    rebuildLedBuffer();
+    requestAnimationFrame(ledFrame);
+
+    // ---------- ID3タグ読み取り（タイトル／アーティスト） ----------
+    function decodeId3Text(bytes) {
+        if (!bytes.length) return '';
+        const enc = bytes[0];
+        const body = bytes.subarray(1);
+        let s = '';
+        try {
+            if (enc === 3) s = new TextDecoder('utf-8').decode(body);
+            else if (enc === 1) s = new TextDecoder('utf-16').decode(body);
+            else if (enc === 2) s = new TextDecoder('utf-16be').decode(body);
+            // enc 0 は規格上 latin1 だが、日本語の録音では Shift_JIS のことが多い
+            else s = new TextDecoder('shift_jis').decode(body);
+        } catch (_) { return ''; }
+        return s.replace(/\0[\s\S]*$/, '').trim();
+    }
+
+    async function readId3Text(blob) {
+        try {
+            const head = new Uint8Array(await blob.slice(0, 262144).arrayBuffer());
+            if (head.length > 10 && head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) {
+                const ver = head[3];
+                const size = ((head[6] & 0x7f) << 21) | ((head[7] & 0x7f) << 14) |
+                             ((head[8] & 0x7f) << 7) | (head[9] & 0x7f);
+                const end = Math.min(head.length, 10 + size);
+                const found = {};
+                let pos = 10;
+                if (ver === 2) {
+                    // ID3v2.2: 3文字ID＋3バイトサイズ
+                    while (pos + 6 <= end) {
+                        const id = String.fromCharCode(head[pos], head[pos + 1], head[pos + 2]);
+                        if (!/^[A-Z0-9]{3}$/.test(id)) break;
+                        const fsize = (head[pos + 3] << 16) | (head[pos + 4] << 8) | head[pos + 5];
+                        if (fsize <= 0) break;
+                        if ((id === 'TT2' || id === 'TP1') && pos + 6 + fsize <= head.length) {
+                            found[id] = decodeId3Text(head.subarray(pos + 6, pos + 6 + fsize));
+                        }
+                        pos += 6 + fsize;
+                    }
+                    const parts = [found.TT2, found.TP1].filter(Boolean);
+                    if (parts.length) return parts.join(' - ');
+                } else {
+                    while (pos + 10 <= end) {
+                        const id = String.fromCharCode(head[pos], head[pos + 1], head[pos + 2], head[pos + 3]);
+                        if (!/^[A-Z0-9]{4}$/.test(id)) break;
+                        let fsize;
+                        if (ver >= 4) {
+                            fsize = ((head[pos + 4] & 0x7f) << 21) | ((head[pos + 5] & 0x7f) << 14) |
+                                    ((head[pos + 6] & 0x7f) << 7) | (head[pos + 7] & 0x7f);
+                        } else {
+                            fsize = (head[pos + 4] << 24) | (head[pos + 5] << 16) |
+                                    (head[pos + 6] << 8) | head[pos + 7];
+                        }
+                        if (fsize <= 0) break;
+                        if ((id === 'TIT2' || id === 'TPE1') && pos + 10 + fsize <= head.length) {
+                            found[id] = decodeId3Text(head.subarray(pos + 10, pos + 10 + fsize));
+                        }
+                        pos += 10 + fsize;
+                    }
+                    const parts = [found.TIT2, found.TPE1].filter(Boolean);
+                    if (parts.length) return parts.join(' - ');
+                }
+            }
+            // ID3v1（末尾128バイト）
+            if (blob.size >= 128) {
+                const tail = new Uint8Array(await blob.slice(blob.size - 128).arrayBuffer());
+                if (tail[0] === 0x54 && tail[1] === 0x41 && tail[2] === 0x47) {
+                    const dec = new TextDecoder('shift_jis');
+                    const title = dec.decode(tail.subarray(3, 33)).replace(/\0[\s\S]*$/, '').trim();
+                    const artist = dec.decode(tail.subarray(33, 63)).replace(/\0[\s\S]*$/, '').trim();
+                    const parts = [title, artist].filter(Boolean);
+                    if (parts.length) return parts.join(' - ');
+                }
+            }
+        } catch (_) { /* 読めなければファイル名だけ表示 */ }
+        return '';
+    }
+
+    // LED表示内容: 入れ物名（zip名／単独ファイル名）＋ID3タグ。
+    // ID3が無い曲は、zipの中身なら曲ファイル名を出す（曲替わりが分かるように）。
+    // ファイル名の拡張子は表示しない（.zip.mp3 のような二重拡張子も外す）
+    function stripExt(name) {
+        let n = name;
+        while (/\.(mp3|m4a|aac|wav|ogg|oga|flac|opus|zip)$/i.test(n)) {
+            n = n.replace(/\.[^.]+$/, '');
+        }
+        return n;
+    }
+    let ledSeq = 0;
+    function updateLedText() {
+        const c = currentContainer();
+        const t = currentTrack();
+        const seq = ++ledSeq;
+        if (!c || !t) { setLedText(LED_INITIAL_TEXT, true); return; }
+        const containerName = stripExt(c.zipName || t.name);
+        if (t.id3Text) {
+            setLedText(`${containerName} / ${t.id3Text}`);
+            return;
+        }
+        setLedText(c.zipName ? `${containerName} / ${stripExt(t.name)}` : containerName);
+        if (t.id3Text === undefined) {
+            materializeTrack(c, t)
+                .then(blob => readId3Text(blob))
+                .then(id3 => {
+                    t.id3Text = id3 || '';
+                    if (seq === ledSeq && id3) setLedText(`${containerName} / ${id3}`);
+                })
+                .catch(() => { t.id3Text = ''; });
         }
     }
-
-    function resizeCanvas() {
-        canvas.width = canvas.offsetWidth;
-        canvas.height = canvas.offsetHeight;
-    }
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
 
     // ---------- Remembered folder (handle in IndexedDB) ----------
     function idbOpen() {
@@ -1154,6 +1338,7 @@
         getState: () => ({
             folderId,
             isPlaying,
+            ledText,
             cIndex,
             tIndex,
             totalTracks: containers.reduce((n, c) => n + c.tracks.length, 0),
